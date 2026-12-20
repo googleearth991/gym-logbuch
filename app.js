@@ -19,7 +19,7 @@ const dShort = iso => new Date(iso).toLocaleDateString('de-DE', {day: '2-digit',
 const dMed = iso => new Date(iso).toLocaleDateString('de-DE', {day: 'numeric', month: 'short', year: '2-digit'});
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({code: 'timeout'}), ms))]);
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.0.1';
 const APP_URL = 'https://googleearth991.github.io/gym-logbuch/';
 
 const LS = {
