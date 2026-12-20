@@ -19,7 +19,7 @@ const dShort = iso => new Date(iso).toLocaleDateString('de-DE', {day: '2-digit',
 const dMed = iso => new Date(iso).toLocaleDateString('de-DE', {day: 'numeric', month: 'short', year: '2-digit'});
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({code: 'timeout'}), ms))]);
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.1.1';
 const APP_URL = 'https://googleearth991.github.io/gym-logbuch/';
 
 const LS = {
@@ -43,7 +43,11 @@ const ZI = {
   paste: zsvg('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/>'),
   link: zsvg('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>'),
   reload: zsvg('<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>'),
-  swap: zsvg('<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>')
+  swap: zsvg('<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>'),
+  plans: zsvg('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>'),
+  dumbbell: zsvg('<path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/>'),
+  settings: zsvg('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  legend: zsvg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>')
 };
 const ICON = {
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
@@ -353,6 +357,7 @@ let sheetClose = null, sheetReturn = null, sheetHist = false, ignorePop = false;
 window.addEventListener('popstate', () => {
   if (ignorePop) { ignorePop = false; return; }
   if (!$('#sheet').hidden) { sheetHist = false; closeSheet(); }
+  else if (hubHist && S.ui.tab === 'plans' && S.ui.hub !== 'main') { hubHist = false; S.ui.hub = 'main'; saveUi(); render(); window.scrollTo(0, 0); }
 });
 function openSheet(html, mount, onClose) {
   const sh = $('#sheet'), p = $('#sheetPanel');
@@ -1350,7 +1355,14 @@ document.addEventListener('pointerup', () => {
 });
 
 /* ---------- Plans view ---------- */
-const HUB = [['plans', 'Pläne'], ['ex', 'Übungen'], ['settings', 'Einstellungen'], ['backup', 'Backup'], ['legend', 'Legende']];
+const HUB = {plans: 'Pläne', ex: 'Übungen', settings: 'Einstellungen', backup: 'Backup', legend: 'Legende'};
+let hubHist = false;
+function hubGo(view) {
+  S.ui.hub = view; saveUi();
+  if (view !== 'main' && !hubHist) { try { history.pushState({gtHub: 1}, ''); hubHist = true; } catch (e) {} }
+  render(); window.scrollTo(0, 0);
+}
+function hubBack() { if (hubHist) { hubHist = false; ignorePop = true; history.back(); } S.ui.hub = 'main'; saveUi(); render(); window.scrollTo(0, 0); }
 const GOALS = ['Muskelaufbau', 'Kraft', 'Ausdauer', 'Abnehmen', 'Fitness', 'Flexibilität'];
 const LIMITS = ['knieschonend', 'schulterschonend', 'rückenschonend', 'ellbogenschonend', 'handgelenkschonend', 'Bandscheibe'];
 const LEGEND = [
@@ -1370,7 +1382,7 @@ const LEGEND = [
 function newPlan() {
   const id = uid();
   putDoc('plans', id, {name: 'Neuer Plan', order: plansSorted().length, slots: []});
-  S.ui.tab = 'plans'; S.ui.hub = 'plans'; S.ui.editPlanId = id; saveUi(); render(); window.scrollTo(0, 0);
+  S.ui.tab = 'plans'; S.ui.editPlanId = id; hubGo('plans');
   setTimeout(() => { const n = $('#planName'); if (n) { n.focus(); n.select(); } }, 60);
   toast('Plan angelegt – gib ihm einen Namen');
 }
@@ -1385,18 +1397,29 @@ function openPlanSortSheet(pid) {
 }
 function renderPlans() {
   const v = $('#view-plans');
-  const hub = HUB.some(x => x[0] === S.ui.hub) ? S.ui.hub : 'plans';
+  const hub = HUB[S.ui.hub] ? S.ui.hub : 'main';
   keepFocus(() => {
-    let html = '<div class="h-date serif">Zentrale</div>';
-    html += '<div class="hub-nav" role="tablist" aria-label="Bereiche">' + HUB.map(([k, l]) => '<button type="button" class="chip' + (k === hub ? ' accent' : '') + '" role="tab" aria-selected="' + (k === hub) + '" data-act="hub" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
-    if (hub === 'plans') html += hubPlansHtml();
-    else if (hub === 'ex') html += hubExHtml();
-    else if (hub === 'settings') html += hubSettingsHtml();
-    else if (hub === 'backup') html += hubBackupHtml();
-    else html += '<div class="card pad" style="margin-top:14px"><dl class="legend">' + LEGEND.map(([k, d]) => '<dt>' + h(k) + '</dt><dd>' + h(d) + '</dd>').join('') + '</dl></div>';
+    let html;
+    if (hub === 'main') html = '<div class="h-date serif">Zentrale</div>' + hubMainHtml();
+    else {
+      html = '<div class="hub-head"><button class="icon-btn" type="button" data-act="hub-back" aria-label="Zurück zur Zentrale"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><div class="h-date serif">' + h(HUB[hub]) + '</div></div>';
+      if (hub === 'plans') html += hubPlansHtml();
+      else if (hub === 'ex') html += hubExHtml();
+      else if (hub === 'settings') html += hubSettingsHtml();
+      else if (hub === 'backup') html += hubBackupHtml();
+      else html += '<div class="card pad" style="margin-top:14px"><dl class="legend">' + LEGEND.map(([k, d]) => '<dt>' + h(k) + '</dt><dd>' + h(d) + '</dd>').join('') + '</dl></div>';
+    }
     v.innerHTML = html;
   });
   const c = $('#codeBig'); if (c) bindLongPress(c, () => copyText(CODE, 'Logbuch-Code kopiert'));
+}
+function hubMainHtml() {
+  const chev = '<svg class="chev" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  const row = (view, ico, title, sub) => '<button class="z-row" type="button" data-act="hub" data-v="' + view + '"><span class="z-ico">' + ZI[ico] + '</span><span class="z-txt"><b>' + title + '</b><span>' + sub + '</span></span>' + chev + '</button>';
+  const plans = plansSorted(), nEx = exList().filter(e => !e.archived).length, st = S.settings;
+  const setSub = [num(st.bodyweight) ? kgStr(num(st.bodyweight)) + ' kg' : 'Gewicht', (st.goals || []).join(', '), 'Pausentimer ' + (st.restOn ? 'an' : 'aus')].filter(Boolean).join(' · ');
+  return '<div class="z-list hub-list">' + row('plans', 'plans', 'Pläne', plans.length ? plans.map(p => p.name).join(' · ') : 'Noch kein Trainingsplan') + row('ex', 'dumbbell', 'Übungen', nEx + ' Übungen, Muskelgruppen, Schreibweisen') + '</div>' +
+    '<div class="z-list hub-list">' + row('settings', 'settings', 'Einstellungen', setSub) + row('backup', 'download', 'Backup', 'Exportieren und importieren') + row('legend', 'legend', 'Legende', 'Begriffe und Kennzahlen erklärt') + '</div>';
 }
 function hubPlansHtml() {
   const plans = plansSorted();
@@ -1611,7 +1634,8 @@ document.addEventListener('click', e => {
   }
   else if (a === 'progress-unreset') { putSettings({resetAt: S.settings.resetPrev || null, resetPrev: null}); render(); toast('Zurücksetzen aufgehoben'); }
   else if (a === 'new-plan' || a === 'create-plan') newPlan();
-  else if (a === 'hub') { S.ui.hub = t.dataset.v; saveUi(); render(); window.scrollTo(0, 0); }
+  else if (a === 'hub') hubGo(t.dataset.v);
+  else if (a === 'hub-back') hubBack();
   else if (a === 'plan-sort') openPlanSortSheet(S.ui.editPlanId);
   else if (a === 'slot-step') { const i = +t.dataset.i; editPlan(p => { const s = p.slots[i]; s.sets = Math.min(10, Math.max(1, (+s.sets || 3) + (+t.dataset.d))); }); render(); }
   else if (a === 'bodyw-step') { const v = Math.max(30, Math.round(((num(S.settings.bodyweight) || 80) + 0.5 * (+t.dataset.d)) * 2) / 2); putSettings({bodyweight: v}); render(); }
@@ -1650,7 +1674,9 @@ document.addEventListener('click', e => {
 $$('.tab').forEach(b => b.addEventListener('click', () => {
   const t = b.dataset.tab;
   if (t === 'coach') { toggleChat(true); S.ui.tab = 'coach'; render(); return; }
-  toggleChat(false); S.ui.tab = t; saveUi(); render(); window.scrollTo(0, 0);
+  toggleChat(false);
+  if (t === 'plans' || S.ui.tab === 'plans') { if (hubHist) { hubHist = false; ignorePop = true; history.back(); } S.ui.hub = 'main'; } // Zentrale öffnet immer mit der Übersicht
+  S.ui.tab = t; saveUi(); render(); window.scrollTo(0, 0);
 }));
 document.addEventListener('submit', e => {
   const f = e.target;
@@ -1797,6 +1823,7 @@ window.addEventListener('online', () => connectCloud());
 /* ---------- Boot ---------- */
 applyTheme();
 if (S.ui.tab === 'coach') S.ui.tab = 'train';
+S.ui.hub = 'main'; // Zentrale startet immer mit der Übersicht
 { const sp = makeSpeech(); if (sp) initDictation(sp); }
 if (!CODE) showSetup();
 else { render(); updateSync(); connectCloud(); }

@@ -304,9 +304,12 @@ select.inp{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:
 
 
 /* Zentrale (v3.1) */
-.hub-nav{display:flex;gap:8px;overflow-x:auto;margin:6px -2px 4px;padding:2px;scrollbar-width:none}
-.hub-nav::-webkit-scrollbar{display:none}
-.hub-nav .chip{flex:none}
+.hub-list{margin-top:14px}
+.hub-list .chev{flex:none;color:var(--ink3);margin-left:auto}
+.hub-list .z-txt{flex:1}
+.hub-list .z-txt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hub-head{display:flex;align-items:center;gap:10px;margin-top:4px}
+.hub-head .h-date{margin:6px 0}
 .plan-pick{gap:8px;align-items:center;margin-top:18px}
 .plan-select{position:relative;display:flex;align-items:center}
 .plan-select select{appearance:none;-webkit-appearance:none;width:100%;min-height:56px;padding:0 48px 0 18px;border-radius:12px;border:0;background:var(--surface2);color:var(--ink);font:800 24px/1.1 var(--sans);letter-spacing:-.4px;cursor:pointer}
