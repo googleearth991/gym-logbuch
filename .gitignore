@@ -1,0 +1,8 @@
+.claude/
+.firebase/
+admin/.token.json
+admin/*.local.json
+*.log
+desktop.ini
+Thumbs.db
+firebase-debug.log

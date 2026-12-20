@@ -1,0 +1,22 @@
+rules_version = '2';
+// Gym Logbuch – Sicherheitsregeln
+// Jedes Logbuch liegt unter logs/<Code> (Format XXXX-XXXX-XXXX, ~10^18 Möglichkeiten).
+// Wer den Code kennt, kann dieses Logbuch lesen und bearbeiten. Eine Liste aller Logbücher gibt es nicht.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function validCode(c) { return c.size() == 14 && c.matches('^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$'); }
+
+    match /logs/{code} {
+      allow get: if signedIn() && validCode(code);
+      allow create: if signedIn() && validCode(code) && request.resource.data.createdBy == request.auth.uid;
+      allow update: if signedIn() && validCode(code) && request.resource.data.createdBy == resource.data.createdBy;
+      allow list, delete: if false;
+
+      match /{coll}/{id} {
+        allow read, write: if signedIn() && validCode(code)
+          && coll in ['exercises', 'plans', 'workouts', 'settings'];
+      }
+    }
+  }
+}
