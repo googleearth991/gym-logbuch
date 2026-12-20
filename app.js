@@ -19,7 +19,7 @@ const dShort = iso => new Date(iso).toLocaleDateString('de-DE', {day: '2-digit',
 const dMed = iso => new Date(iso).toLocaleDateString('de-DE', {day: 'numeric', month: 'short', year: '2-digit'});
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({code: 'timeout'}), ms))]);
-const APP_VERSION = '3.0.1';
+const APP_VERSION = '3.1.0';
 const APP_URL = 'https://googleearth991.github.io/gym-logbuch/';
 
 const LS = {
@@ -348,9 +348,15 @@ function toast(msg, action, fn) {
   if (action) { b.hidden = false; b.textContent = action; b.onclick = () => { t.hidden = true; fn(); }; } else b.hidden = true;
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3200);
 }
-let sheetClose = null, sheetReturn = null;
+let sheetClose = null, sheetReturn = null, sheetHist = false, ignorePop = false;
+// Zurück-Taste (Android) bzw. Zurück-Wischen: schließt das offene Fenster statt die App.
+window.addEventListener('popstate', () => {
+  if (ignorePop) { ignorePop = false; return; }
+  if (!$('#sheet').hidden) { sheetHist = false; closeSheet(); }
+});
 function openSheet(html, mount, onClose) {
   const sh = $('#sheet'), p = $('#sheetPanel');
+  if (!sheetHist) { try { history.pushState({gtSheet: 1}, ''); sheetHist = true; } catch (e) {} }
   sheetReturn = document.activeElement;
   p.innerHTML = '<div class="sheet-grip"></div>' + html;
   sh.hidden = false; sheetClose = onClose || null;
@@ -361,6 +367,8 @@ function closeSheet() {
   const sh = $('#sheet'); if (sh.hidden) return;
   sh.hidden = true; $('#sheetPanel').innerHTML = '';
   const cb = sheetClose; sheetClose = null; if (cb) cb();
+  // Verlaufseintrag wieder entfernen, außer es öffnet sofort das nächste Fenster
+  setTimeout(() => { if (sheetHist && $('#sheet').hidden) { sheetHist = false; ignorePop = true; history.back(); } }, 0);
   if (sheetReturn && document.contains(sheetReturn)) try { sheetReturn.focus({preventScroll: true}); } catch (e) {}
 }
 $('#sheet').addEventListener('click', e => { if (e.target.dataset.close) closeSheet(); });
@@ -473,11 +481,11 @@ function renderTrain() {
   let html = '<div class="h-date serif">' + h(dLong(new Date().toISOString())) + '</div>';
   html += '<div class="sub">' + (hist[0] ? 'Letzte Einheit: ' + h(dLong(tsOf(hist[0]))) : 'Bereit für die erste Einheit.') + '</div>';
   if (remote) html += '<div class="banner"><div class="grow"><b>Laufendes Training</b><div class="muted" style="font-size:13px">' + h(remote[1].planName || '') + ' · gestartet ' + h(new Date(remote[1].startedAt).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'})) + '</div></div><button class="btn primary sm" data-act="resume" data-id="' + h(remote[0]) + '">Fortsetzen</button></div>';
-  html += '<div class="h-sec">Studio</div>';
+  html += '<div class="h-sec">Trainingsplan</div>';
   if (!plans.length) {
-    html += '<div class="card empty"><b>Noch keine Pläne</b>' + (S.db && !S.live.plans ? 'Lade Daten aus der Cloud …' : 'Lege unter „Pläne“ deinen ersten Plan an – oder starte frei.') + '</div>';
+    html += '<div class="card empty"><b>Noch kein Trainingsplan</b>' + (S.db && !S.live.plans ? 'Lade Daten aus der Cloud …' : 'Lege deinen ersten Plan an, z. B. „Ganzkörper“ oder „Push“, „Pull“, „Beine“. Oder starte frei.') + '<button class="btn primary" type="button" data-act="create-plan" style="margin-top:14px">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Trainingsplan anlegen</button></div>';
   } else {
-    html += '<div class="seg" role="group" aria-label="Studio wählen">' + plans.map(p => '<button type="button" data-act="pick-plan" data-id="' + h(p.id) + '" aria-pressed="' + (p.id === pid) + '">' + h(p.name) + '</button>').join('') + '</div>';
+    html += '<div class="seg" role="group" aria-label="Trainingsplan wählen">' + plans.map(p => '<button type="button" data-act="pick-plan" data-id="' + h(p.id) + '" aria-pressed="' + (p.id === pid) + '">' + h(p.name) + '</button>').join('') + '</div>';
     html += '<div class="card pad" style="margin-top:12px"><ul class="plan-list" id="planPreview">';
     (plan.slots || []).forEach(sl => {
       if (sl.type === 'warmup') { html += '<li data-key="' + h(sl.id) + '">' + GRIP + '<span class="v">' + h(warmTxt(sl)) + '</span></li>'; return; }
@@ -486,7 +494,7 @@ function renderTrain() {
     });
     html += '</ul>' + (orderIsDefault(plan) ? '' : '<button class="btn ghost sm" type="button" data-act="order-reset" data-id="' + h(plan.id) + '" style="margin:-4px 0 10px">Standard-Reihenfolge wiederherstellen</button>') + '<button class="btn primary big go" data-act="start" type="button">Training starten</button></div>';
   }
-  html += '<div class="row" style="margin-top:10px"><button class="btn ghost" data-act="start-free" type="button">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Freies Training</button></div>';
+  html += '<div class="row" style="margin-top:10px;gap:8px"><button class="btn grow" data-act="start-free" type="button">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Freies Training</button>' + (plans.length ? '<button class="btn grow" data-act="create-plan" type="button">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Plan erstellen</button>' : '') + '</div>';
   html += '<div class="h-sec">Verlauf</div>';
   if (!hist.length) html += '<div class="card empty">Noch keine Einheiten. Nach dem ersten Training erscheint hier dein Verlauf mit Report.</div>';
   else html += '<div class="hist">' + hist.map(w => {
@@ -507,7 +515,7 @@ function workoutHtml() {
   html += '<div id="wkList">';
   a.entries.forEach(en => { html += exCardHtml(en); });
   html += '</div><div class="wk-foot wk-tools"><button class="btn" data-act="add-entry" type="button">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Übung</button><button class="btn" data-act="warm-entry" type="button">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Warm-up</button><button class="btn" data-act="order-sheet" type="button">⠿ Ordnen</button></div>';
-  html += '<div class="card pad" style="margin-top:14px;display:grid;gap:10px"><div class="field">Körpergewicht heute<div class="stepline" style="margin-top:6px"><button class="stp" type="button" data-act="bw-step" data-d="-1" aria-label="Körpergewicht verringern">−</button><div class="numf"><label for="wkBw">kg</label><input id="wkBw" name="wkBw" inputmode="decimal" placeholder="' + h(S.settings.bodyweight ? kgStr(S.settings.bodyweight) : '–') + '" value="' + h(a.bw == null ? '' : kgStr(a.bw)) + '"></div><button class="stp" type="button" data-act="bw-step" data-d="1" aria-label="Körpergewicht erhöhen">+</button></div></div><label class="field">Notiz<textarea class="inp" id="wkNote" name="wkNote" rows="3" placeholder="Wie fühlst du dich? Müde, fokussiert, Schlaf, Knie …">' + h(a.note || '') + '</textarea></label></div>';
+  html += '<div class="card pad" style="margin-top:14px;display:grid;gap:10px"><div class="field">Körpergewicht heute<div class="stepline" style="margin-top:6px"><button class="stp" type="button" data-act="bw-step" data-d="-1" aria-label="Körpergewicht verringern">−</button><div class="numf"><label for="wkBw">kg</label><input id="wkBw" name="wkBw" inputmode="decimal" placeholder="–" value="' + h(a.bw == null ? '' : kgStr(a.bw)) + '"></div><button class="stp" type="button" data-act="bw-step" data-d="1" aria-label="Körpergewicht erhöhen">+</button></div></div><label class="field">Notiz<textarea class="inp" id="wkNote" name="wkNote" rows="3" placeholder="Wie fühlst du dich? Müde, fokussiert, Schlaf, Knie …">' + h(a.note || '') + '</textarea></label></div>';
   html += '<div style="margin-top:18px"><button class="btn primary big" data-act="finish" type="button">Training beenden &amp; Report</button></div>';
   return html;
 }
@@ -609,11 +617,15 @@ function saveActive(now) {
   const go = () => { if (S.active) enqueue('workouts/' + S.active.id, 'set', S.active); };
   if (now) go(); else activeT = setTimeout(go, 900);
 }
+function lastBw() {
+  const w = doneWorkouts().find(x => num(x.bw));
+  return w ? num(w.bw) : (num(S.settings.bodyweight) || null);
+}
 function startWorkout(planId, fromRemote) {
   if (fromRemote) { S.active = clone(S.workouts[fromRemote]); S.active.id = fromRemote; }
   else {
     const p = planId ? S.plans[planId] : null;
-    S.active = {id: uid(), planId: planId || null, planName: p ? p.name : 'Freies Training', date: todayStr(), startedAt: new Date().toISOString(), status: 'active', note: '', bw: null,
+    S.active = {id: uid(), planId: planId || null, planName: p ? p.name : 'Freies Training', date: todayStr(), startedAt: new Date().toISOString(), status: 'active', note: '', bw: lastBw(),
       entries: p ? (p.slots || []).filter(sl => sl.type === 'warmup' || sl.exerciseId).map(slotEntry) : []};
     if (planId) putSettings({lastPlanId: planId});
   }
@@ -835,7 +847,7 @@ function openPicker({title, onPick, suggest, current, combos, onCombo}) {
     if (sMore.length) s += '<div class="h-sec" style="margin-top:18px">Weitere Übungen</div>' + groupedHtml(sMore, e => optHtml(e.id));
     return s;
   };
-  function optHtml(id) { const e = S.ex[id]; return '<button class="opt" type="button" data-id="' + h(id) + '"><span class="grow"><b>' + h(e.name) + '</b><br><small>' + h(e.group || '') + (e.note ? ' · ' + h(e.note) : '') + '</small></span></button>'; }
+  function optHtml(id) { const e = S.ex[id]; return '<button class="opt" type="button" data-id="' + h(id) + '"><span class="grow"><b>' + h(e.name) + '</b><br><small>' + h(e.group || '') + ((e.sec || []).length ? ' · ' + h(e.sec.join(', ')) : '') + (e.note ? ' · ' + h(e.note) : '') + '</small></span></button>'; }
   openSheet('<h2>' + h(title) + '</h2><input class="inp" id="pickQ" name="pickQ" placeholder="Suchen oder neu eingeben …" autocomplete="off" style="margin-top:10px" autofocus><div id="pickList">' + listHtml('') + '</div>', p => {
     const q = $('#pickQ', p), list = $('#pickList', p);
     q.addEventListener('input', () => { list.innerHTML = listHtml(q.value.trim()); });
@@ -852,13 +864,15 @@ function openPicker({title, onPick, suggest, current, combos, onCombo}) {
 function exFormHtml(e) {
   return '<div style="display:grid;gap:12px;margin-top:12px">' +
     '<label class="field">Name<input class="inp" id="exName" name="exName" value="' + h(e.name || '') + '" autofocus></label>' +
-    '<label class="field">Muskelgruppe<select class="inp" id="exGroup" name="exGroup">' + GROUPS.map(g => '<option' + (g === e.group ? ' selected' : '') + '>' + h(g) + '</option>').join('') + '</select></label>' +
+    '<label class="field">Hauptmuskel<select class="inp" id="exGroup" name="exGroup">' + GROUPS.map(g => '<option' + (g === e.group ? ' selected' : '') + '>' + h(g) + '</option>').join('') + '</select></label>' +
+    '<div class="field">Nebenmuskeln <small class="muted">(zählen ½ Satz)</small><div class="warm-kinds" id="exSec" style="margin-top:6px">' + GROUPS.map(g => '<button type="button" class="wchip' + ((e.sec || []).includes(g) ? ' on' : '') + '" data-act="sec-toggle" data-g="' + h(g) + '" aria-pressed="' + (e.sec || []).includes(g) + '">' + h(g) + '</button>').join('') + '</div></div>' +
     '<label class="field">Art<select class="inp" id="exKind" name="exKind">' + Object.entries(KINDS).map(([k, l]) => '<option value="' + k + '"' + (k === (e.kind || 'w') ? ' selected' : '') + '>' + h(l) + '</option>').join('') + '</select></label>' +
     '<label class="field">Andere Namen / Schreibweisen (Komma-getrennt)<input class="inp" id="exAliases" name="exAliases" value="' + h((e.aliases || []).join(', ')) + '"></label>' +
     '<label class="field">Hinweis (z. B. Knie)<input class="inp" id="exNote" name="exNote" value="' + h(e.note || '') + '"></label></div>';
 }
 function readExForm(p) {
-  return {name: $('#exName', p).value.trim(), group: $('#exGroup', p).value, kind: $('#exKind', p).value, aliases: $('#exAliases', p).value.split(',').map(s => s.trim()).filter(Boolean), note: $('#exNote', p).value.trim(), archived: false};
+  const group = $('#exGroup', p).value;
+  return {name: $('#exName', p).value.trim(), group, sec: $$('#exSec .wchip.on', p).map(b => b.dataset.g).filter(g => g !== group), kind: $('#exKind', p).value, aliases: $('#exAliases', p).value.split(',').map(s => s.trim()).filter(Boolean), note: $('#exNote', p).value.trim(), archived: false};
 }
 function slugId(name) { let b = norm(name).replace(/ /g, '-').slice(0, 40) || 'uebung'; let id = b, i = 2; while (S.ex[id]) id = b + '-' + i++; return id; }
 function openCreateExercise(name, onCreated) {
@@ -972,7 +986,15 @@ function finishWorkout() {
 }
 
 /* ---------- Coach (Prompt kopieren) ---------- */
-function profileTxt() { return S.settings.profile || 'Keine Profilangaben.'; }
+function profileTxt() {
+  const st = S.settings, out = [];
+  if ((st.goals || []).length) out.push('Ziele: ' + st.goals.join(', '));
+  const lim = (st.limits || []).concat(st.limitsNote ? [st.limitsNote] : []);
+  if (lim.length) out.push('Besonderheiten/Einschränkungen: ' + lim.join('; '));
+  if (num(st.bodyweight)) out.push('Körpergewicht: ' + kgStr(num(lastBw() || st.bodyweight)) + ' kg');
+  if (st.profile) out.push(st.profile);
+  return out.join('\n') || 'Keine Profilangaben.';
+}
 async function coachComment(id, r, box, btn) {
   const w = S.workouts[id];
   const lines = r.per.map(x => '- ' + exName(x.exId) + ': ' + (lastFor(x.exId, tsOf(w)) ? 'vorher ' + setsStr(lastFor(x.exId, tsOf(w)).sets, 6) + ' → ' : '') + 'heute ' + setsStr((w.entries || []).filter(en => en.exerciseId === x.exId).flatMap(en => en.sets), 6) + (x.d != null ? ' (' + fmtPct(x.d) + ')' : ' (neu)') + (x.pr ? ' PR' : '')).join('\n');
@@ -1188,11 +1210,11 @@ function renderProgress() {
   chartHtml += '<div id="progChart" class="chart-wrap"></div></div>';
   // muscle groups
   const perGroup = {}; GROUPS.forEach(g => perGroup[g] = 0);
-  last4.forEach(w => (w.entries || []).forEach(en => { const g = (S.ex[en.exerciseId] || {}).group; if (g) perGroup[g] += (en.sets || []).length; }));
+  last4.forEach(w => (w.entries || []).forEach(en => { const ex = S.ex[en.exerciseId] || {}, n = (en.sets || []).length; if (ex.group && perGroup[ex.group] != null) perGroup[ex.group] += n; (ex.sec || []).forEach(g => { if (g !== ex.group && perGroup[g] != null) perGroup[g] += n / 2; }); }));
   const weeks = Math.max(1, Math.min(4, (now - Math.min(...last4.map(w => +new Date(tsOf(w))), now)) / (7 * 864e5) + 0.5)) || 1;
   const gRows = GROUPS.map(g => ({g, v: perGroup[g] / (last4.length ? Math.max(1, Math.round(weeks)) : 1)})).filter(x => x.v > 0 || ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Quadrizeps', 'Beinbeuger', 'Gesäß'].includes(x.g));
   const maxV = Math.max(22, ...gRows.map(x => x.v));
-  html += '<div class="card pad" style="margin-top:8px"><div class="h-sec" style="margin:0">Sätze pro Woche · Muskelgruppe</div><div class="muted" style="font-size:12.5px;margin-bottom:12px">Ø der letzten 4 Wochen · gestrichelt: 10–20 Sätze (Hypertrophie-Richtwert)</div><div class="bars">' +
+  html += '<div class="card pad" style="margin-top:8px"><div class="h-sec" style="margin:0">Sätze pro Woche · Muskelgruppe</div><div class="muted" style="font-size:12.5px;margin-bottom:12px">Ø der letzten 4 Wochen · Hauptmuskel 1 Satz, Nebenmuskel ½ · gestrichelt: 10–20 Sätze (Hypertrophie-Richtwert)</div><div class="bars">' +
     gRows.map(x => '<div class="bar" title="' + h(x.g) + ': ' + fmt(x.v) + ' Sätze/Woche"><span>' + h(x.g) + '</span><div class="track"><div class="band" style="left:' + (10 / maxV * 100) + '%;width:' + (10 / maxV * 100) + '%"></div><div class="fill" style="width:' + Math.max(x.v ? 1.5 : 0, x.v / maxV * 100) + '%"></div></div><span class="val">' + fmt(x.v) + '</span></div>').join('') + '</div></div>';
   // exercises
   if (exStats.length) {
@@ -1328,171 +1350,129 @@ document.addEventListener('pointerup', () => {
 });
 
 /* ---------- Plans view ---------- */
+const HUB = [['plans', 'Pläne'], ['ex', 'Übungen'], ['settings', 'Einstellungen'], ['backup', 'Backup'], ['legend', 'Legende']];
+const GOALS = ['Muskelaufbau', 'Kraft', 'Ausdauer', 'Abnehmen', 'Fitness', 'Flexibilität'];
+const LIMITS = ['knieschonend', 'schulterschonend', 'rückenschonend', 'ellbogenschonend', 'handgelenkschonend', 'Bandscheibe'];
+const LEGEND = [
+  ['Arbeitssatz', 'Ein Satz mit Gewicht und Wiederholungen. Warm-up zählt nicht.'],
+  ['Maxkraft / eMax', 'Geschätztes Maximalgewicht für 1 Wiederholung aus dem besten Satz: Gewicht × (1 + Wdh/30), nach Epley. Bei Körpergewichtsübungen zählt das Körpergewicht mit.'],
+  ['Trend / Leistung', 'Veränderung der Maxkraft gegenüber der letzten Einheit derselben Übung, in %. Im Report der Durchschnitt aller vergleichbaren Übungen.'],
+  ['PR', 'Persönlicher Rekord: höchste Maxkraft, die du bei dieser Übung je erreicht hast.'],
+  ['Tonnage', 'Summe aus Gewicht × Wiederholungen aller Sätze, in Tonnen.'],
+  ['Sätze pro Woche', 'Arbeitssätze je Muskelgruppe, Ø der letzten 4 Wochen. Hauptmuskel zählt 1, Nebenmuskel ½ Satz. Richtwert für Muskelaufbau: 10–20 pro Woche.'],
+  ['Haupt- / Nebenmuskel', 'Jede Übung hat einen Hauptmuskel und optional Nebenmuskeln, z. B. Kreuzheben: Beinbeuger, dazu Gesäß und unterer Rücken. Einstellbar unter Übungen.'],
+  ['Double Progression', 'Erst die Wiederholungen bis zur Obergrenze steigern (z. B. 3×12), dann das Gewicht um 2,5–5 % erhöhen und wieder unten anfangen.'],
+  ['Stagnation', '3 Einheiten in Folge ohne neue Bestleistung (ab 4 Einheiten). Dann Wiederholungsbereich ändern oder Übung tauschen.'],
+  ['⇄  Tauschen', 'Übung im Training ersetzen, z. B. wenn ein Gerät belegt ist. Die Historie bleibt bei der Übung, die du tatsächlich gemacht hast.'],
+  ['⠿  Verschieben', 'Gedrückt halten und ziehen, um die Reihenfolge zu ändern.'],
+  ['Farben', 'Grün = besser als letztes Mal, Rot = schwächer, Orange = Aktion.']
+];
+function newPlan() {
+  const id = uid();
+  putDoc('plans', id, {name: 'Neuer Plan', order: plansSorted().length, slots: []});
+  S.ui.tab = 'plans'; S.ui.hub = 'plans'; S.ui.editPlanId = id; saveUi(); render(); window.scrollTo(0, 0);
+  setTimeout(() => { const n = $('#planName'); if (n) { n.focus(); n.select(); } }, 60);
+  toast('Plan angelegt – gib ihm einen Namen');
+}
+function openPlanSortSheet(pid) {
+  const p = S.plans[pid]; if (!p) return;
+  const rows = (p.slots || []).map(sl => '<div class="orow" data-key="' + h(sl.id) + '">' + GRIP + '<span class="grow">' + h(sl.type === 'warmup' ? warmTxt(sl) : exName(sl.exerciseId)) + '</span></div>').join('');
+  openSheet('<h2>Reihenfolge · ' + h(p.name) + '</h2><p class="muted" style="margin:4px 0 0;font-size:13px">⠿ gedrückt halten und ziehen.</p><div class="olist" id="psList">' + (rows || '<div class="empty">Noch keine Übungen.</div>') + '</div><div class="row" style="margin-top:14px">' + (orderIsDefault(p) ? '' : '<button class="btn ghost grow" type="button" id="psReset">Standard-Reihenfolge</button>') + '<button class="btn primary grow" type="button" data-close="1">Fertig</button></div>', sh => {
+    sh.addEventListener('click', e => { if (e.target.dataset.close) closeSheet(); });
+    makeSortable($('#psList', sh), '.orow', k => { savePlanOrder(pid, k); render(); });
+    const r = $('#psReset', sh); if (r) r.onclick = () => { resetPlanOrder(pid); render(); openPlanSortSheet(pid); };
+  }, () => render());
+}
 function renderPlans() {
   const v = $('#view-plans');
+  const hub = HUB.some(x => x[0] === S.ui.hub) ? S.ui.hub : 'plans';
   keepFocus(() => {
-    const plans = plansSorted();
-    let pid = S.ui.editPlanId; if (!plans.find(p => p.id === pid)) pid = plans[0] && plans[0].id; S.ui.editPlanId = pid;
-    const p = plans.find(x => x.id === pid);
-    let html = '<div class="h-date serif">Pläne</div>';
-    const ro = !!S.settings.restOn;
-    html += '<div class="h-sec">Pausentimer</div><div class="card pad"><div class="row between"><span class="grow"><b style="font-weight:600">Pausentimer</b><br><small class="muted">' + (ro ? 'Startet nach jedem Satz – in allen Plänen.' : 'Aus – in keinem Plan aktiv.') + '</small></span><button type="button" class="switch" role="switch" data-act="rest-toggle" aria-checked="' + ro + '" aria-label="Pausentimer"><i></i></button></div>' +
-      (ro ? '<label class="field" style="margin-top:12px">Pausenlänge (Sekunden)<input class="inp" id="restSec" name="restSec" inputmode="numeric" value="' + h(S.settings.restSec) + '"></label>' : '') + '</div>';
-    html += '<div class="h-sec">Pläne · ' + plans.length + '</div><div class="row"><div class="seg grow" role="group" aria-label="Plan wählen">' + plans.map(x => '<button type="button" data-act="edit-plan" data-id="' + h(x.id) + '" aria-pressed="' + (x.id === pid) + '">' + h(x.name) + '</button>').join('') + '</div><button class="icon-btn" type="button" data-act="new-plan" aria-label="Neuer Plan">' + ICON.plus + '</button></div>';
-    if (p) {
-      html += '<div class="card pad" style="margin-top:12px"><label class="field">Name des Studios / Plans<input class="inp" id="planName" name="planName" value="' + h(p.name) + '" data-pid="' + h(p.id) + '"></label>';
-      html += '<div class="muted" style="font-size:12.5px;margin-top:12px">⠿ ziehen zum Sortieren' + (orderIsDefault(p) ? '' : ' · <button class="chip" type="button" data-act="order-reset" data-id="' + h(p.id) + '">Standard-Reihenfolge</button>') + '</div><div id="slotList">';
-      (p.slots || []).forEach((sl, i) => {
-        const del = '<button class="icon-btn" type="button" data-act="slot-del" data-i="' + i + '" aria-label="Übung entfernen">✕</button>';
-        if (sl.type === 'warmup') { html += '<div class="slot" data-si="' + i + '" data-key="' + h(sl.id) + '"><div class="slot-top">' + GRIP + '<span class="grow"></span>' + del + '</div><div class="row" style="margin-top:8px;align-items:center"><span class="grow" style="font-size:16px;font-weight:600">Warm-up</span><label class="field" style="flex-direction:row;align-items:center;gap:6px"><input class="inp mini" id="sl-' + h(sl.id) + '-min" name="sl-' + h(sl.id) + '-min" inputmode="numeric" value="' + h(sl.min || '') + '" placeholder="10" data-f="min" aria-label="Minuten">min</label></div></div>'; return; }
-        html += '<div class="slot" data-si="' + i + '" data-key="' + h(sl.id) + '"><div class="slot-top">' + GRIP + '<span class="grow"></span>' + del + '</div>';
-        html += '<button class="slot-ex" type="button" data-act="slot-ex" data-i="' + i + '" aria-label="Übung tauschen">' + (sl.exerciseId ? '<b>' + h(exName(sl.exerciseId)) + '</b>' : '<b class="ph">Bitte auswählen</b>') + ICON.swap.replace('<svg', '<svg width="18" height="18"') + '</button>';
-        html += '<div class="row" style="margin-top:10px;flex-wrap:wrap"><label class="field" style="flex-direction:row;align-items:center;gap:6px">Sätze<input class="inp mini" id="sl-' + h(sl.id) + '-sets" name="sl-' + h(sl.id) + '-sets" inputmode="numeric" value="' + h(sl.sets || 3) + '" data-f="sets"></label><label class="field" style="flex-direction:row;align-items:center;gap:6px">Wdh<input class="inp mini" style="width:84px" id="sl-' + h(sl.id) + '-reps" name="sl-' + h(sl.id) + '-reps" value="' + h(sl.reps || '') + '" data-f="reps"></label></div>';
-        html += '</div>';
-      });
-      html += '</div><button class="btn" type="button" data-act="slot-add" style="margin-top:12px;width:100%">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Übung hinzufügen</button><button class="btn" type="button" data-act="warm-add" style="margin-top:8px;width:100%">' + ICON.plus.replace('<svg', '<svg width="18" height="18"') + 'Warm-up hinzufügen</button>' + planGenHtml(p) + '<button class="btn ghost danger" type="button" data-act="plan-del" data-id="' + h(p.id) + '" style="margin-top:8px;width:100%">Plan „' + h(p.name) + '“ entfernen</button></div>';
-    }
-    // library
-    const q = S.ui.libQ || '';
-    const libItem = e => '<button class="lib-item" type="button" data-act="lib-edit" data-id="' + h(e.id) + '"><span class="grow"><span' + (e.archived ? ' class="muted"' : '') + '>' + h(e.name) + (e.archived ? ' (archiviert)' : '') + '</span><br><small>' + h((e.aliases || []).slice(0, 4).join(' · ') || '–') + '</small></span><small>' + historyFor(e.id).length + '×</small></button>';
-    const lib = q ? matchExercises(q, exList()).map(x => x.ex) : [];
-    html += '<div class="h-sec">Übungsbibliothek · ' + exList().filter(e => !e.archived).length + '</div><div class="card pad"><div class="row"><input class="inp grow" id="libQ" name="libQ" placeholder="Suchen (auch Tippfehler) …" value="' + h(q) + '" autocomplete="off"><button class="btn primary" type="button" data-act="lib-new">Neu</button></div><div style="margin-top:6px">';
-    if (q) lib.forEach(e => { html += libItem(e); });
-    else {
-      const {std, more} = splitLibrary(), arch = exList().filter(e => e.archived);
-      if (std.length) html += '<div class="h-sec" style="margin:16px 0 2px">Standardübungen · ' + std.length + '</div>' + std.map(libItem).join('');
-      if (more.length) html += '<div class="h-sec" style="margin:22px 0 2px">Weitere Übungen · ' + more.length + '</div>' + groupedHtml(more, libItem);
-      if (arch.length) html += '<div class="h-sec" style="margin:22px 0 2px">Archiviert</div>' + arch.map(libItem).join('');
-      lib.push(...std, ...more, ...arch);
-    }
-    if (!lib.length) html += '<div class="empty">' + (q ? 'Nichts gefunden.' : (S.db && !S.live.exercises ? 'Lade Bibliothek …' : 'Bibliothek ist leer.')) + '</div>';
-    html += '</div></div>';
-    // settings
-    html += '<div class="h-sec">Einstellungen</div><div class="card pad" style="display:grid;gap:14px">';
-    html += '<div class="row"><label class="field grow">Körpergewicht (kg)<input class="inp" id="bodyW" name="bodyW" inputmode="decimal" value="' + h(S.settings.bodyweight || '') + '"></label></div>';
-    html += '<label class="field">Profil für den Coach (Ziele, Schwachstellen, Besonderheiten)<textarea class="inp" id="profile" name="profile">' + h(S.settings.profile || '') + '</textarea></label>';
-    html += '</div>';
-    // logbook + backup
-    const b = LS.get(K.backup, null);
-    const zr = (act, ico, title, sub, extra) => '<button class="z-row" type="button" data-act="' + act + '"' + (extra || '') + '><span class="z-ico">' + ZI[ico] + '</span><span class="z-txt"><b>' + title + '</b><span>' + sub + '</span></span></button>';
-    html += '<div class="h-sec">Logbuch</div><div class="card pad">';
-    html += '<div class="muted" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700">Dein Logbuch-Code</div><button type="button" class="code-big" data-act="copy-code" aria-label="Code kopieren">' + h(CODE || '–') + '</button>';
-    html += '<div class="sub" style="font-size:13.5px;margin-top:6px">Mit diesem Code holst du dein Logbuch auf jedes Gerät zurück, z. B. nach einem Handywechsel. Gut aufbewahren und nicht weitergeben. Antippen kopiert ihn.</div>';
-    html += '<div class="z-list" style="margin-top:12px">' + zr('copy-link', 'link', 'App weiterempfehlen', 'Link kopieren. Jede Person legt ihr eigenes Logbuch an.') + zr('reload-app', 'reload', 'Neu laden', 'Version ' + APP_VERSION + ' · lädt Updates sofort') + zr('switch-log', 'swap', 'Logbuch wechseln', 'Anderen Code eingeben oder neues Logbuch anlegen') + '</div></div>';
-    html += '<div class="h-sec">Backup</div><div class="card pad"><div class="sub" style="font-size:13.5px">Alles wird zuerst <b>auf diesem Gerät</b> gespeichert und automatisch in die Cloud synchronisiert, auch nach einer Offline-Phase. Ein Export zusätzlich schützt dich, falls beides ausfällt.</div>';
-    html += '<div class="tiles" style="margin:14px 0 4px"><div class="tile"><b>' + Q.length + '</b><span>ausstehend</span></div><div class="tile"><b>' + (b ? Object.keys(b.workouts || {}).length : 0) + '</b><span>Einheiten lokal</span></div><div class="tile"><b style="font-size:14px;padding:4px 0">' + (S.settings.lastExportAt ? h(new Date(S.settings.lastExportAt).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: '2-digit'})) : '–') + '</b><span>letzter Export</span></div></div>';
-    html += '<div class="z-cap">Exportieren</div><div class="z-list">' + zr('export', 'download', 'Herunterladen', 'Als Datei (.json) speichern') + zr('export-copy', 'copy', 'Kopieren', 'In die Zwischenablage, z. B. für eine Notiz') + '</div>';
-    html += '<div class="z-cap">Importieren</div><div class="z-list"><label class="z-row" for="importFile"><span class="z-ico">' + ZI.upload + '</span><span class="z-txt"><b>Datei wählen</b><span>Backup-Datei (.json oder .txt) einlesen</span></span></label><input type="file" id="importFile" name="importFile" accept=".json,.txt,application/json,text/plain" hidden>' + zr('import-paste', 'paste', 'Aus Zwischenablage', 'Kopiertes Backup einfügen') + zr('restore', 'reload', 'Lokale Sicherung hochladen', 'Falls in der Cloud etwas fehlt') + '</div>';
-    html += '<div class="muted" style="font-size:12.5px;margin-top:10px">Import führt zusammen: Vorhandenes bleibt, nichts wird doppelt angelegt.</div><div id="backupMsg" class="muted" style="font-size:13px;margin-top:8px"></div></div>';
+    let html = '<div class="h-date serif">Zentrale</div>';
+    html += '<div class="hub-nav" role="tablist" aria-label="Bereiche">' + HUB.map(([k, l]) => '<button type="button" class="chip' + (k === hub ? ' accent' : '') + '" role="tab" aria-selected="' + (k === hub) + '" data-act="hub" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+    if (hub === 'plans') html += hubPlansHtml();
+    else if (hub === 'ex') html += hubExHtml();
+    else if (hub === 'settings') html += hubSettingsHtml();
+    else if (hub === 'backup') html += hubBackupHtml();
+    else html += '<div class="card pad" style="margin-top:14px"><dl class="legend">' + LEGEND.map(([k, d]) => '<dt>' + h(k) + '</dt><dd>' + h(d) + '</dd>').join('') + '</dl></div>';
     v.innerHTML = html;
   });
-  const ep = S.ui.editPlanId;
-  makeSortable($('#slotList'), '.slot', k => { savePlanOrder(ep, k); render(); });
+  const c = $('#codeBig'); if (c) bindLongPress(c, () => copyText(CODE, 'Logbuch-Code kopiert'));
+}
+function hubPlansHtml() {
+  const plans = plansSorted();
+  let pid = S.ui.editPlanId; if (!plans.find(p => p.id === pid)) pid = plans[0] && plans[0].id; S.ui.editPlanId = pid;
+  const p = plans.find(x => x.id === pid);
+  const plusSm = ICON.plus.replace('<svg', '<svg width="18" height="18"');
+  if (!p) return '<div class="card empty" style="margin-top:14px"><b>Noch kein Trainingsplan</b>Ein Plan ist eine feste Übungsfolge, z. B. „Ganzkörper A“ oder „Push“.<button class="btn primary" type="button" data-act="new-plan" style="margin-top:14px">' + plusSm + 'Trainingsplan anlegen</button></div>';
+  let html = '<div class="row plan-pick"><div class="plan-select grow"><select id="planSel" name="planSel" aria-label="Trainingsplan wählen">' + plans.map(x => '<option value="' + h(x.id) + '"' + (x.id === pid ? ' selected' : '') + '>' + h(x.name) + '</option>').join('') + '</select><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div><button class="icon-btn" type="button" data-act="new-plan" aria-label="Neuer Trainingsplan">' + ICON.plus + '</button></div>';
+  html += '<div class="card pad" style="margin-top:12px"><label class="field">Name des Trainingsplans<input class="inp" id="planName" name="planName" value="' + h(p.name) + '" data-pid="' + h(p.id) + '"></label>';
+  const nEx = (p.slots || []).filter(s => s.exerciseId).length;
+  html += '<div class="row between" style="margin-top:14px;align-items:center"><span class="muted" style="font-size:13px">' + nEx + (nEx === 1 ? ' Übung' : ' Übungen') + ' · ca. ' + planMinutes(p) + ' min</span>' + ((p.slots || []).length > 1 ? '<button class="btn sm" type="button" data-act="plan-sort">⠿ Sortieren</button>' : '') + '</div><div id="slotList">';
+  (p.slots || []).forEach((sl, i) => {
+    const del = '<button class="icon-btn" type="button" data-act="slot-del" data-i="' + i + '" aria-label="Übung entfernen">✕</button>';
+    if (sl.type === 'warmup') { html += '<div class="slot" data-si="' + i + '" data-key="' + h(sl.id) + '"><div class="row" style="align-items:center"><span class="grow" style="font-size:16px;font-weight:700">Warm-up</span><label class="field" style="flex-direction:row;align-items:center;gap:6px"><input class="inp mini" id="sl-' + h(sl.id) + '-min" name="sl-' + h(sl.id) + '-min" inputmode="numeric" value="' + h(sl.min || '') + '" placeholder="10" data-f="min" aria-label="Minuten">min</label>' + del + '</div></div>'; return; }
+    html += '<div class="slot" data-si="' + i + '" data-key="' + h(sl.id) + '"><div class="row" style="align-items:center;gap:8px">';
+    html += '<button class="slot-ex grow" type="button" data-act="slot-ex" data-i="' + i + '" aria-label="Übung tauschen">' + (sl.exerciseId ? '<b>' + h(exName(sl.exerciseId)) + '</b>' : '<b class="ph">Bitte auswählen</b>') + ICON.swap.replace('<svg', '<svg width="18" height="18"') + '</button>' + del + '</div>';
+    html += '<div class="row slot-nums"><div class="field">Sätze<div class="mini-step"><button class="stp" type="button" data-act="slot-step" data-i="' + i + '" data-d="-1" aria-label="Weniger Sätze">−</button><b>' + h(sl.sets || 3) + '</b><button class="stp" type="button" data-act="slot-step" data-i="' + i + '" data-d="1" aria-label="Mehr Sätze">+</button></div></div><label class="field">Wdh<input class="inp mini" style="width:96px" id="sl-' + h(sl.id) + '-reps" name="sl-' + h(sl.id) + '-reps" value="' + h(sl.reps || '') + '" data-f="reps"></label></div>';
+    html += '</div>';
+  });
+  html += '</div><button class="btn" type="button" data-act="slot-add" style="margin-top:12px;width:100%">' + plusSm + 'Übung hinzufügen</button><button class="btn" type="button" data-act="warm-add" style="margin-top:8px;width:100%">' + plusSm + 'Warm-up hinzufügen</button><button class="btn ghost danger" type="button" data-act="plan-del" data-id="' + h(p.id) + '" style="margin-top:8px;width:100%">Plan „' + h(p.name) + '“ entfernen</button></div>';
+  return html;
+}
+function hubExHtml() {
+  const q = S.ui.libQ || '';
+  const libItem = e => '<button class="lib-item" type="button" data-act="lib-edit" data-id="' + h(e.id) + '"><span class="grow"><span' + (e.archived ? ' class="muted"' : '') + '>' + h(e.name) + (e.archived ? ' (archiviert)' : '') + '</span><br><small>' + h(e.group || '–') + ((e.sec || []).length ? ' · auch ' + h(e.sec.join(', ')) : '') + '</small></span><small>' + historyFor(e.id).length + '×</small></button>';
+  const lib = q ? matchExercises(q, exList()).map(x => x.ex) : [];
+  let html = '<div class="h-sec">Übungsbibliothek · ' + exList().filter(e => !e.archived).length + '</div><div class="card pad"><div class="row"><input class="inp grow" id="libQ" name="libQ" placeholder="Suchen (auch Tippfehler) …" value="' + h(q) + '" autocomplete="off"><button class="btn primary" type="button" data-act="lib-new">Neu</button></div><div style="margin-top:6px">';
+  if (q) lib.forEach(e => { html += libItem(e); });
+  else {
+    const {std, more} = splitLibrary(), arch = exList().filter(e => e.archived);
+    if (std.length) html += '<div class="lib-cap">In deinen Plänen · ' + std.length + '</div>' + std.map(libItem).join('');
+    if (more.length) html += '<div class="lib-cap">Weitere Übungen · ' + more.length + '</div>' + groupedHtml(more, libItem);
+    if (arch.length) html += '<div class="lib-cap">Archiviert</div>' + arch.map(libItem).join('');
+    lib.push(...std, ...more, ...arch);
+  }
+  if (!lib.length) html += '<div class="empty">' + (q ? 'Nichts gefunden.' : (S.db && !S.live.exercises ? 'Lade Bibliothek …' : 'Bibliothek ist leer.')) + '</div>';
+  return html + '</div></div>';
+}
+function hubSettingsHtml() {
+  const st = S.settings, ro = !!st.restOn;
+  const chips = (list, sel, act) => '<div class="warm-kinds" style="margin-top:8px">' + list.map(x => '<button type="button" class="wchip' + (sel.includes(x) ? ' on' : '') + '" data-act="' + act + '" data-v="' + h(x) + '" aria-pressed="' + sel.includes(x) + '">' + h(x) + '</button>').join('') + '</div>';
+  let html = '<div class="h-sec">Gewicht</div><div class="card pad"><div class="field">Körpergewicht (kg)<div class="stepline" style="margin-top:6px"><button class="stp" type="button" data-act="bodyw-step" data-d="-1" aria-label="Körpergewicht verringern">−</button><div class="numf"><label for="bodyW">kg</label><input id="bodyW" name="bodyW" inputmode="decimal" value="' + h(st.bodyweight ? kgStr(st.bodyweight) : '') + '" placeholder="–"></div><button class="stp" type="button" data-act="bodyw-step" data-d="1" aria-label="Körpergewicht erhöhen">+</button></div></div><div class="muted" style="font-size:12.5px;margin-top:8px">Startwert. Im Training trägst du dein aktuelles Gewicht ein, die App schlägt immer das letzte vor.</div></div>';
+  html += '<div class="h-sec">Ziel</div><div class="card pad"><div class="muted" style="font-size:13px">Mehrfachauswahl möglich.</div>' + chips(GOALS, st.goals || [], 'goal-toggle') + '</div>';
+  html += '<div class="h-sec">Besonderheiten</div><div class="card pad"><div class="muted" style="font-size:13px">Was soll der Coach beachten?</div>' + chips(LIMITS, st.limits || [], 'limit-toggle') + '<label class="field" style="margin-top:12px">Eigene Besonderheiten<input class="inp" id="limitsNote" name="limitsNote" value="' + h(st.limitsNote || '') + '" placeholder="z. B. linke Schulter nach OP"></label><label class="field" style="margin-top:12px">Weitere Infos für den Coach (Schwachstellen, Erfahrung …)<textarea class="inp" id="profile" name="profile" rows="4">' + h(st.profile || '') + '</textarea></label></div>';
+  html += '<div class="h-sec">Pausentimer</div><div class="card pad"><div class="row between"><span class="grow"><b style="font-weight:700">Pausentimer</b><br><small class="muted">' + (ro ? 'Startet nach jedem Satz, in allen Plänen.' : 'Aus.') + '</small></span><button type="button" class="switch" role="switch" data-act="rest-toggle" aria-checked="' + ro + '" aria-label="Pausentimer"><i></i></button></div>' + (ro ? '<label class="field" style="margin-top:12px">Pausenlänge (Sekunden)<input class="inp" id="restSec" name="restSec" inputmode="numeric" value="' + h(st.restSec) + '"></label>' : '') + '</div>';
+  const zr = (act, ico, title, sub) => '<button class="z-row" type="button" data-act="' + act + '"><span class="z-ico">' + ZI[ico] + '</span><span class="z-txt"><b>' + title + '</b><span>' + sub + '</span></span></button>';
+  html += '<div class="h-sec">Logbuch</div><div class="card pad"><div class="muted" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700">Dein Logbuch-Code</div><button type="button" class="code-big" id="codeBig" data-act="copy-code" aria-label="Logbuch-Code, gedrückt halten zum Kopieren">' + h(CODE || '–') + '</button>';
+  html += '<div class="sub" style="font-size:13.5px;margin-top:8px">Gedrückt halten kopiert den Code. Mit ihm holst du dein Logbuch auf jedes Gerät zurück. Gut aufbewahren und nicht weitergeben.</div>';
+  html += '<div class="z-list" style="margin-top:12px">' + zr('reload-app', 'reload', 'Neu laden', 'Version ' + APP_VERSION + ' · lädt Updates sofort') + zr('switch-log', 'swap', 'Logbuch wechseln', 'Anderen Code eingeben oder neues Logbuch anlegen') + '</div></div>';
+  return html;
+}
+function hubBackupHtml() {
+  const b = LS.get(K.backup, null);
+  const zr = (act, ico, title, sub) => '<button class="z-row" type="button" data-act="' + act + '"><span class="z-ico">' + ZI[ico] + '</span><span class="z-txt"><b>' + title + '</b><span>' + sub + '</span></span></button>';
+  let html = '<div class="h-sec">Backup</div><div class="card pad"><div class="sub" style="font-size:13.5px">Alles wird zuerst <b>auf diesem Gerät</b> gespeichert und automatisch in die Cloud synchronisiert, auch nach einer Offline-Phase. Ein Export zusätzlich schützt dich, falls beides ausfällt.</div>';
+  html += '<div class="tiles" style="margin:14px 0 4px"><div class="tile"><b>' + Q.length + '</b><span>ausstehend</span></div><div class="tile"><b>' + (b ? Object.keys(b.workouts || {}).length : 0) + '</b><span>Einheiten lokal</span></div><div class="tile"><b style="font-size:14px;padding:4px 0">' + (S.settings.lastExportAt ? h(new Date(S.settings.lastExportAt).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: '2-digit'})) : '–') + '</b><span>letzter Export</span></div></div>';
+  html += '<div class="z-cap">Exportieren</div><div class="z-list">' + zr('export', 'download', 'Herunterladen', 'Als Datei (.json) speichern') + zr('export-copy', 'copy', 'Kopieren', 'In die Zwischenablage, z. B. für eine Notiz') + '</div>';
+  html += '<div class="z-cap">Importieren</div><div class="z-list"><label class="z-row" for="importFile"><span class="z-ico">' + ZI.upload + '</span><span class="z-txt"><b>Datei wählen</b><span>Backup-Datei (.json oder .txt) einlesen</span></span></label><input type="file" id="importFile" name="importFile" accept=".json,.txt,application/json,text/plain" hidden>' + zr('import-paste', 'paste', 'Aus Zwischenablage', 'Kopiertes Backup einfügen') + zr('restore', 'reload', 'Lokale Sicherung hochladen', 'Falls in der Cloud etwas fehlt') + '</div>';
+  html += '<div class="muted" style="font-size:12.5px;margin-top:10px">Import führt zusammen: Vorhandenes bleibt, nichts wird doppelt angelegt.</div><div id="backupMsg" class="muted" style="font-size:13px;margin-top:8px"></div></div>';
+  return html;
+}
+// Gedrückt halten (≈ 0,5 s) löst fn aus; normales Tippen nicht.
+let codePressed = false;
+function bindLongPress(el, fn) {
+  // Ausgelöst wird beim Loslassen: Erst dann erlaubt der Browser (v. a. Android) den Zugriff auf die Zwischenablage.
+  let tm = null, armed = false;
+  const cancel = () => { clearTimeout(tm); tm = null; armed = false; el.classList.remove('pressing', 'armed'); };
+  el.addEventListener('pointerdown', () => { codePressed = false; armed = false; el.classList.add('pressing'); tm = setTimeout(() => { armed = true; el.classList.add('armed'); try { navigator.vibrate && navigator.vibrate(30); } catch (e) {} }, 500); });
+  el.addEventListener('pointerup', () => { const go = armed; cancel(); if (go) { codePressed = true; fn(); } });
+  ['pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, cancel));
+  el.addEventListener('contextmenu', e => e.preventDefault());
 }
 function editPlan(fn) { const id = S.ui.editPlanId; const p = clone(S.plans[id]); fn(p); putDoc('plans', id, p); }
 
-/* ---------- Plan automatisch generieren (Coach) ---------- */
 // Grobe Dauer: ≈ 2,5 min je Arbeitssatz inkl. Pause und Wechsel, plus Warm-up
 function planMinutes(p) { return Math.round((p.slots || []).reduce((a, s) => a + (s.type === 'warmup' ? (+s.min || 0) : (+s.sets || 3) * 2.5), 0)); }
-function planGenHtml(p) {
-  const g = p.gen;
-  let html = '<button class="btn primary" type="button" data-act="plan-gen" style="margin-top:8px;width:100%"' + (S.sample ? '' : ' disabled') + '>✦ Automatisch generieren</button>';
-  html += '<div class="muted" style="font-size:12.5px;margin-top:6px">' + (S.sample ? 'Coach wertet alle Einheiten, Trends und Notizen aus und baut einen kurzen, hypertrophie-fokussierten Plan (max. 2 h), der Schwachstellen stärker trainiert. Danach frei anpassbar.' : 'Coach ist in dieser Ansicht nicht verfügbar.') + '</div>';
-  html += '<div id="planGenOut">';
-  if (g && g.text) html += '<div class="coach-out analysis">' + h(g.text) + '</div><div class="muted" style="font-size:12px;margin-top:6px">Generiert ' + h(dMed(g.at)) + ' · Basis ' + g.n + ' Einheiten' + (g.demo ? ' (inkl. Beispieldaten)' : '') + ' · aktuell ca. ' + planMinutes(p) + ' min</div>';
-  return html + '</div>';
-}
-function planGenData() {
-  const all = doneWorkouts(), real = all.filter(w => !w.demo), useDemo = real.length < 3;
-  const cut = Date.now() - 84 * 864e5;
-  const ws = (useDemo ? all : real).filter(w => +new Date(tsOf(w)) >= cut).slice().reverse(); // aufsteigend
-  const byEx = {}, perGroup = {}; GROUPS.forEach(g => perGroup[g] = 0);
-  ws.forEach(w => (w.entries || []).forEach(en => {
-    if (!en.exerciseId || en.type === 'warmup') return;
-    const ex = S.ex[en.exerciseId], sets = (en.sets || []).filter(s => plausibleSet(ex, s));
-    if (!sets.length) return;
-    if (ex && ex.group) perGroup[ex.group] += sets.length;
-    (byEx[en.exerciseId] = byEx[en.exerciseId] || []).push({ts: tsOf(w), sets, m: metricOf(en.exerciseId, sets), best: bestSet(en.exerciseId, sets)});
-  }));
-  const ts = ws.map(w => +new Date(tsOf(w)));
-  const weeks = ws.length ? Math.max(1, Math.round((Math.max(...ts) - Math.min(...ts)) / (7 * 864e5)) + 1) : 1;
-  const exLines = Object.entries(byEx).map(([id, hs]) => {
-    const ex = S.ex[id] || {}, f = hs[0].m, l = hs[hs.length - 1].m, best = Math.max(...hs.map(x => x.m));
-    const stag = hs.length >= 4 && Math.max(...hs.slice(-3).map(x => x.m)) <= Math.max(...hs.slice(0, -3).map(x => x.m)) * 1.005;
-    const b = hs[hs.length - 1].best;
-    return '- ' + (ex.name || id) + ' [' + (ex.group || '?') + '] · ' + hs.length + ' Einh. · eMax ' + fmt(f, 0) + '→' + fmt(l, 0) + ' kg (' + fmtPct(f ? l / f - 1 : null) + ', Bestwert ' + fmt(best, 0) + ') · letzter Top-Satz ' + (b ? kgStr(b.kg) + '×' + b.reps : '–') + (stag ? ' · STAGNIERT' : '');
-  }).join('\n') || '- keine';
-  const groupLines = GROUPS.map(g => g + ': ' + fmt(perGroup[g] / weeks, 1)).join(', ');
-  const durs = ws.map(w => (w.report || computeReport(w)).dur).filter(d => d >= 20 && d <= 240);
-  const notes = ws.filter(w => (w.note || '').trim()).map(w => '- ' + dMed(tsOf(w)) + ': „' + w.note.trim() + '“').join('\n') || '- keine';
-  const lib = exList().filter(e => !e.archived && !e.mergedInto).map(e => e.id + ' | ' + e.name + ' | ' + e.group + (e.kind === 'bw' ? ' | Körpergewicht' : '')).join('\n');
-  const plans = plansSorted().filter(p => p.id !== S.ui.editPlanId).map(p => p.name + ': ' + (p.slots || []).filter(s => s.exerciseId).map(s => exName(s.exerciseId) + ' ' + (s.sets || 3) + '×' + (s.reps || '8–12')).join(', ')).join('\n') || 'keine';
-  return {ws, useDemo, weeks, exLines, groupLines, avgDur: durs.length ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length) : null, notes, lib, plans};
-}
-function parseJsonLoose(txt) {
-  const t = String(txt || '').replace(/```(?:json)?/g, ''), a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a < 0 || b <= a) throw {code: 'bad_json'};
-  return JSON.parse(t.slice(a, b + 1));
-}
-async function planGen(btn) {
-  if (!S.sample) return;
-  const pid = S.ui.editPlanId, p0 = S.plans[pid]; if (!p0) return;
-  const filled = (p0.slots || []).filter(s => s.exerciseId).length;
-  if (filled && !btn.dataset.sure) {
-    btn.dataset.sure = '1'; btn.textContent = 'Nochmal tippen: ersetzt ' + filled + ' Übungen';
-    setTimeout(() => { if (btn.isConnected) { delete btn.dataset.sure; btn.textContent = '✦ Automatisch generieren'; } }, 4000);
-    return;
-  }
-  const d = planGenData();
-  delete btn.dataset.sure; btn.textContent = '✦ Automatisch generieren';
-  const prompt = 'Du bist ein evidenzbasierter Kraft- und Hypertrophie-Coach (Schoenfeld, Israetel/RP, Nuckols/Stronger by Science, Pelland 2024). Erstelle EINE Ganzkörper-Trainingseinheit für den Plan „' + (p0.name || 'Neuer Plan') + '“.\n\n' +
-    'Profil:\n' + profileTxt() + '\n\n' +
-    'Daten der letzten ' + d.weeks + ' Wochen (' + d.ws.length + ' Einheiten' + (d.useDemo ? ', teils Beispieldaten' : '') + (d.avgDur ? ', Ø ' + d.avgDur + ' min' : '') + '):\n' +
-    'Übungen (eMax = geschätztes 1RM nach Epley):\n' + d.exLines + '\n\n' +
-    'Arbeitssätze pro Woche je Muskelgruppe (Ist): ' + d.groupLines + '\n\n' +
-    'Notizen zum Befinden:\n' + d.notes + '\n\n' +
-    (S.settings.noteAnalysis && S.settings.noteAnalysis.text ? 'Letzte Notiz-Auswertung:\n' + S.settings.noteAnalysis.text + '\n\n' : '') +
-    'Weitere Pläne (werden im Wechsel ebenfalls trainiert, 2 Einheiten/Woche gesamt):\n' + d.plans + '\n\n' +
-    'Regeln:\n' +
-    '- Hypertrophie zuerst, Kraft zweitrangig. So kurz wie möglich: Ziel 60–75 min, absolute Obergrenze 120 min inkl. Warm-up. Rechne ≈ 2,5 min je Arbeitssatz inkl. Pause.\n' +
-    '- Vernachlässigte Muskelgruppen (Ist < 10 Sätze/Woche) und die Schwachstellen aus dem Profil bekommen mehr Sätze und stehen früh in der Einheit. Starke Gruppen nur Erhaltungsvolumen (Ziel gesamt 10–20 Sätze/Woche je Gruppe, diese Einheit liefert ca. die Hälfte).\n' +
-    '- Grundübungen 6–10 Wdh, Isolation 10–15 Wdh, 2–4 Sätze, 1–2 RIR. Übungen mit Belastung in gedehnter Position bevorzugen.\n' +
-    '- Stagnierende Übungen: Variante tauschen oder Wiederholungsbereich ändern.\n' +
-    '- Einschränkungen aus dem Profil strikt beachten (z. B. Gelenkprobleme: belastende Übungen meiden).\n' +
-    '- Max. 9 Übungen. Nutze NUR exerciseIds aus dieser Bibliothek (id | Name | Gruppe):\n' + d.lib + '\n\n' +
-    'slotId: wähle passend aus core, quad, hip, vpull, hpush, hrow, ohp, bi, tri, sonst ein kurzes eigenes Kürzel (a–z, einmalig).\n\n' +
-    'Antworte NUR mit JSON, ohne Text davor oder danach:\n' +
-    '{"summary":"max. 60 Wörter, Klartext ohne Markdown: welche Schwächen/Lücken der Plan angeht, mit Zahlen","warmupMin":8,"slots":[{"slotId":"hpush","label":"Horizontal drücken","exerciseId":"…","sets":3,"reps":"6–10","alts":["…"],"note":"max. 8 Wörter"}]}';
-  openPromptSheet({
-    title: 'Plan automatisch generieren', prompt, answerRows: 6,
-    answerHint: 'Die komplette Antwort von Claude einfügen (beginnt mit { ). Danach steht der Plan hier und ist frei anpassbar.',
-    onAnswer: text => {
-    let g;
-    try { g = parseJsonLoose(text); } catch (e) { throw new Error('Das ist keine vollständige Plan-Antwort. Bitte die ganze Antwort von Claude kopieren.'); }
-    const valid = id => { let e = S.ex[id]; if (e && e.mergedInto && S.ex[e.mergedInto]) { id = e.mergedInto; e = S.ex[id]; } return e && !e.archived ? id : null; };
-    const used = new Set(), slots = [];
-    (g.slots || []).slice(0, 10).forEach(s => {
-      const exId = valid(s.exerciseId); if (!exId) return;
-      let sid = String(s.slotId || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20);
-      if (!sid || sid === 'warmup' || used.has(sid)) sid = uid(); used.add(sid);
-      const sets = Math.max(1, Math.min(6, Math.round(+s.sets) || 3));
-      slots.push(Object.assign({id: sid, label: String(s.label || S.ex[exId].group || 'Slot').slice(0, 40), exerciseId: exId, alts: Array.from(new Set((s.alts || []).map(valid).filter(x => x && x !== exId))).slice(0, 4), sets, reps: String(s.reps || '8–12').replace(/-/g, '–').slice(0, 12)}, s.note ? {note: String(s.note).slice(0, 80)} : {}));
-    });
-    if (!slots.length) throw new Error('Keine Übung aus deiner Bibliothek erkannt. Bitte Claude bitten, nur die exerciseIds aus der Liste zu verwenden.');
-    const prev = clone(S.plans[pid] || p0);
-    S.ui.editPlanId = pid;
-    editPlan(p => {
-      const warm = (p.slots || []).filter(s => s.type === 'warmup');
-      const wm = Math.max(0, Math.min(20, Math.round(+g.warmupMin) || 0));
-      if (!warm.length && wm) warm.push({id: 'warmup', type: 'warmup', label: 'Warm-up', exerciseId: null, note: '', min: wm});
-      p.slots = warm.concat(slots); p.defaultOrder = p.slots.map(s => s.id);
-      p.gen = {text: String(g.summary || '').trim(), at: new Date().toISOString(), n: d.ws.length, demo: d.useDemo};
-    });
-    render();
-    toast('Plan generiert · ca. ' + planMinutes(S.plans[pid]) + ' min', 'Rückgängig', () => { putDoc('plans', pid, prev); render(); });
-    }
-  });
-}
 
 /* ---------- Backup export/import ---------- */
 // Format: {app:'gym-logbuch', schema:2, exportedAt, code, exercises:{id:doc}, plans, workouts, settings}
@@ -1531,7 +1511,7 @@ function importObj(o) {
     if (JSON.stringify(store(c)[id]) !== JSON.stringify(doc)) { putDoc(c, id, doc); n++; }
   }));
   if (d.settings) {
-    const keep = ['profile', 'bodyweight', 'restOn', 'restSec', 'noteAnalysis', 'resetAt', 'resetPrev'];
+    const keep = ['profile', 'bodyweight', 'restOn', 'restSec', 'noteAnalysis', 'resetAt', 'resetPrev', 'goals', 'limits', 'limitsNote'];
     const patch = {}; keep.forEach(k => { if (d.settings[k] !== undefined && (fresh || S.settings[k] == null || S.settings[k] === '')) patch[k] = d.settings[k]; });
     if (Object.keys(patch).length) putSettings(patch);
   }
@@ -1593,8 +1573,8 @@ document.addEventListener('click', e => {
   else if (a === 'bw-step') {
     const inp = $('#wkBw');
     if (inp && S.active) {
-      const cur = num(inp.value) != null ? num(inp.value) : (num(S.settings.bodyweight) || 80);
-      const v = num(inp.value) == null ? cur : Math.max(30, Math.round((cur + 0.5 * (+t.dataset.d)) * 2) / 2);
+      const cur = num(inp.value) != null ? num(inp.value) : (lastBw() || 80);
+      const v = Math.max(30, Math.round((cur + 0.5 * (+t.dataset.d)) * 2) / 2);
       inp.value = kgStr(v); S.active.bw = v; saveActive();
     }
   }
@@ -1630,13 +1610,18 @@ document.addEventListener('click', e => {
     }});
   }
   else if (a === 'progress-unreset') { putSettings({resetAt: S.settings.resetPrev || null, resetPrev: null}); render(); toast('Zurücksetzen aufgehoben'); }
-  else if (a === 'new-plan') { const id = uid(); putDoc('plans', id, {name: 'Neuer Plan', order: plansSorted().length, slots: [{id: uid(), label: '', exerciseId: null, alts: [], sets: 3, reps: '8–12'}]}); S.ui.editPlanId = id; saveUi(); render(); toast('Plan angelegt'); }
+  else if (a === 'new-plan' || a === 'create-plan') newPlan();
+  else if (a === 'hub') { S.ui.hub = t.dataset.v; saveUi(); render(); window.scrollTo(0, 0); }
+  else if (a === 'plan-sort') openPlanSortSheet(S.ui.editPlanId);
+  else if (a === 'slot-step') { const i = +t.dataset.i; editPlan(p => { const s = p.slots[i]; s.sets = Math.min(10, Math.max(1, (+s.sets || 3) + (+t.dataset.d))); }); render(); }
+  else if (a === 'bodyw-step') { const v = Math.max(30, Math.round(((num(S.settings.bodyweight) || 80) + 0.5 * (+t.dataset.d)) * 2) / 2); putSettings({bodyweight: v}); render(); }
+  else if (a === 'goal-toggle' || a === 'limit-toggle') { const k = a === 'goal-toggle' ? 'goals' : 'limits', v = t.dataset.v, cur = S.settings[k] || []; putSettings({[k]: cur.includes(v) ? cur.filter(x => x !== v) : cur.concat(v)}); render(); }
+  else if (a === 'sec-toggle') { const on = !t.classList.contains('on'); t.classList.toggle('on', on); t.setAttribute('aria-pressed', on); }
   else if (a === 'slot-up') { const i = +t.dataset.i; editPlan(p => { const s = p.slots.splice(i, 1)[0]; p.slots.splice(i - 1, 0, s); }); render(); }
   else if (a === 'slot-del') {
     if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = '?'; t.classList.add('on'); setTimeout(() => { if (t.isConnected) { delete t.dataset.sure; t.textContent = '✕'; t.classList.remove('on'); } }, 3000); return; }
     const i = +t.dataset.i; editPlan(p => { p.slots.splice(i, 1); }); render();
   }
-  else if (a === 'plan-gen') planGen(t);
   else if (a === 'warm-add') { editPlan(p => { p.slots = p.slots || []; p.slots.unshift({id: uid(), type: 'warmup', label: 'Warm-up', exerciseId: null, note: '', min: 10}); }); render(); }
   else if (a === 'warm-entry' && S.active) { S.active.entries.unshift({key: uid(), slotId: null, slotLabel: 'Warm-up', type: 'warmup', note: '', min: 10, exerciseId: null, target: 0, repRange: '', sets: [], done: false}); saveActive(); render(); }
   else if (a === 'slot-add') openPicker({title: 'Übung für neuen Slot', onPick: id => { editPlan(p => { p.slots = p.slots || []; p.slots.push({id: uid(), label: S.ex[id].group || 'Neuer Slot', exerciseId: id, alts: [], sets: 3, reps: '8–12'}); }); render(); }});
@@ -1653,8 +1638,7 @@ document.addEventListener('click', e => {
   else if (a === 'export-copy') doCopyExport();
   else if (a === 'import-paste') importFromClipboard();
   else if (a === 'local-save') doExport();
-  else if (a === 'copy-code') copyText(CODE, 'Logbuch-Code kopiert');
-  else if (a === 'copy-link') copyText(APP_URL, 'Link zur App kopiert');
+  else if (a === 'copy-code') { if (!codePressed) toast('Gedrückt halten, um den Code zu kopieren'); codePressed = false; }
   else if (a === 'reload-app') location.reload();
   else if (a === 'switch-log') confirmSheet({title: 'Logbuch wechseln?', text: 'Du kannst danach einen anderen Code eingeben oder ein neues Logbuch anlegen. Die Daten dieses Logbuchs bleiben in der Cloud und auf diesem Gerät erhalten. Notiere dir vorher den Code: <b>' + h(CODE || '') + '</b>', ok: 'Wechseln', onOk: () => { LS.del('gt.code'); location.reload(); }});
   else if (a === 'restore') {
@@ -1715,10 +1699,12 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'progEx') { S.ui.progEx = t.value; saveUi(); drawProgChart(); }
+  else if (t.id === 'planSel') { S.ui.editPlanId = t.value; saveUi(); render(); }
+  else if (t.id === 'limitsNote') putSettings({limitsNote: t.value.trim()});
   else if (t.id === 'planName') { const v = t.value.trim(); if (v) editPlan(p => { p.name = v; }); }
   else if (t.dataset.f && t.closest('.slot')) { const i = +t.closest('.slot').dataset.si; const f = t.dataset.f; editPlan(p => { const s = p.slots[i]; if (f === 'sets') s.sets = Math.max(1, Math.round(num(t.value) || 3)); else if (f === 'min') s.min = Math.max(0, Math.round(num(t.value) || 0)) || null; else s[f] = t.value.trim(); }); }
   else if (t.id === 'restSec') { const v = Math.round(num(t.value) || 120); putSettings({restSec: Math.min(600, Math.max(15, v))}); }
-  else if (t.id === 'bodyW') { const v = num(t.value); if (v) putSettings({bodyweight: v}); }
+  else if (t.id === 'bodyW') { const v = num(t.value); if (v) putSettings({bodyweight: Math.round(v * 10) / 10}); }
   else if (t.id === 'profile') putSettings({profile: t.value});
   else if (t.id === 'wkBw' && S.active) { S.active.bw = num(t.value); saveActive(); }
   else if (t.id === 'wkNote' && S.active) { S.active.note = t.value; saveActive(); }
