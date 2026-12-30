@@ -1,7 +1,10 @@
 // Service Worker: macht die App offline startfähig und holt Updates automatisch.
 // App-Dateien: zuerst Netz (frisch von GitHub Pages), bei Funkloch aus dem Cache.
 // Firebase-Bibliothek (versionierte URLs): aus dem Cache, sonst Netz.
-const CACHE = 'gym-v3-1-1';
+// Unter derselben Adresse liegen weitere Apps. Deshalb nur eigene Caches (Präfix) aufräumen
+// und fehlende App-Dateien bei jedem Start ergänzen, falls eine andere App den Cache gelöscht hat.
+const PREFIX = 'gym-';
+const CACHE = PREFIX + 'v3-1-2';
 const SHELL = [
   './',
   './index.html',
@@ -21,10 +24,15 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
+
+async function heal() {
+  const cache = await caches.open(CACHE);
+  await Promise.all(SHELL.map(async (u) => { if (!(await cache.match(u))) await cache.add(u).catch(() => {}); }));
+}
 
 function timeout(ms) {
   return new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
@@ -61,6 +69,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) {
+    if (req.mode === 'navigate') e.waitUntil(heal());
     e.respondWith(networkFirst(req));
   } else if (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {
     e.respondWith(cacheFirst(req));
